@@ -52,6 +52,19 @@ You can customize how goose summarizes conversations during compaction by editin
 To help maintain efficient context usage, goose summarizes older tool call outputs in the background while keeping recent calls in full detail. By default, goose computes the cutoff from the model context limit and auto-compaction threshold. For advanced tuning, see [`GOOSE_TOOL_CALL_CUTOFF`](/docs/guides/environment-variables#session-management).
 :::
 
+### Select tool output for summaries with a second model
+
+If your provider serves a smaller chat model, set both values in your goose configuration:
+
+```yaml
+GOOSE_COMPACTION_DECISION_PROVIDER: your-provider-id
+GOOSE_COMPACTION_DECISION_MODEL: your-small-model-id
+```
+
+In sessions using that provider, goose asks the second model which lines to keep from completed tool output while the coding model continues. The decision applies when goose next builds a summary. Ordinary coding requests and the saved transcript retain the original output. The session model still writes the final summary.
+
+The selector considers successful, single-block text results of at least 2 KiB, up to 64 KiB per batch. Each turn can have one background batch in flight. Tool errors and the newest batch stay in the summary input. If the selector is busy, times out, or returns an unusable decision, goose uses the original output. Omit the settings to disable new decisions.
+
 ### Manual Compaction
 You can also trigger compaction manually before reaching context or token limits:
 

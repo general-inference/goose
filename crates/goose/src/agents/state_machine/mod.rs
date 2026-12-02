@@ -5,6 +5,7 @@
 //! `StateMachine::run`. Goose's concrete operations remain internal because their
 //! configuration is part of `Agent::reply`, not the state-machine protocol.
 
+pub(super) mod compaction_decision;
 mod effects;
 mod inference_preparation;
 mod ops_auto_effort;

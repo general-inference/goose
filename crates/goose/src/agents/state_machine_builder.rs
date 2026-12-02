@@ -107,6 +107,11 @@ pub(crate) fn build_state_machine(
     if let Some(operation) = &compaction {
         operations.push(operation.clone());
     }
+    let compaction_decision =
+        crate::agents::state_machine::compaction_decision::CompactionDecision::configured(
+            &provider,
+            &session_manager,
+        );
     let remaining_operations: Vec<Arc<dyn Operation<Session, GooseEffect> + '_>> = vec![
         Arc::new(ToolPairCompactionOperation::new(
             provider.clone(),
@@ -125,6 +130,7 @@ pub(crate) fn build_state_machine(
     operations.extend(remaining_operations);
     operations.extend(extra_operations);
     let request_preparer = GooseInferenceRequestPreparer {
+        compaction_decision,
         extension_manager,
         extension_lease,
         tool_inspection_manager,

@@ -136,13 +136,14 @@ pub async fn compact_messages_with_recent_history(
 
     let messages_to_compact = messages.as_slice();
 
-    let visible = Conversation::new_unvalidated(
+    let mut visible = Conversation::new_unvalidated(
         messages_to_compact
             .iter()
             .filter(|message| !message.is_turn_context())
             .cloned(),
     )
     .agent_visible_messages();
+    crate::tool_selection::apply_to_summary(&mut visible);
     let summary = summarize(model, estimator, templates, &visible).await?;
     let summary_message = summary.message;
     let summarization_usage = summary.usage;
