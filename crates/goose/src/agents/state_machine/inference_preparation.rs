@@ -16,6 +16,8 @@ pub struct GooseInferenceRequestPreparer<'a> {
     pub(crate) extension_manager: Arc<ExtensionManager>,
     pub(crate) extension_lease: Arc<StdMutex<Option<Arc<ExtensionLease>>>>,
     pub(crate) tool_inspection_manager: &'a ToolInspectionManager,
+    pub(in crate::agents) compaction_decision:
+        Option<super::compaction_decision::CompactionDecision>,
     pub(crate) context_limit: usize,
 }
 
@@ -61,6 +63,9 @@ impl InferenceRequestPreparer<Session> for GooseInferenceRequestPreparer<'_> {
         let system_prompt =
             PromptManager::new().build_system_prompt(session, input.prompt_parts, goose_mode)?;
         let turn = messages_since_kickoff(conversation)?;
+        if let Some(decision) = &self.compaction_decision {
+            decision.observe(&session.id, turn);
+        }
         let turn_start = turn
             .first()
             .and_then(|message| chrono::DateTime::from_timestamp(message.created, 0))

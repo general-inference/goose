@@ -652,3 +652,102 @@ async fn recent_history_retains_whole_turns_within_budget() {
         .iter()
         .any(|m| m.as_concat_text().contains("Large recent document")));
 }
+
+#[tokio::test]
+async fn compaction_decisions_select_exact_evidence_and_archive_the_full_log() -> Result<()> {
+    use goose_context_management::tool_selection::NOTE_SCOPE;
+    use rmcp::model::CallToolResult;
+
+    let mut history =
+        vec![Message::user().with_text("Preserve the baseline and reproduce the failure")];
+    let benchmark = format!(
+        "probe noise\n12.7 ms\nrerun cargo test repro\n{}",
+        "probe noise\n".repeat(512)
+    );
+    let progress = "repeated progress\n".repeat(256);
+    for (id, output, note) in [
+        (
+            "bench",
+            benchmark.as_str(),
+            serde_json::json!({"action":"lines","lines":[2,3]}),
+        ),
+        (
+            "unchanged",
+            progress.as_str(),
+            serde_json::json!({"action":"drop"}),
+        ),
+        (
+            "invalid",
+            "keep on invalid index",
+            serde_json::json!({"action":"lines","lines":[2]}),
+        ),
+        (
+            "failed",
+            "assertion at kernel.rs:42",
+            serde_json::json!({"action":"drop"}),
+        ),
+        (
+            "latest",
+            "next tile 64",
+            serde_json::json!({"action":"drop"}),
+        ),
+    ] {
+        let blocks = vec![ContentBlock::text(output)];
+        let result = if id == "failed" {
+            CallToolResult::error(blocks)
+        } else {
+            CallToolResult::success(blocks)
+        };
+        history.push(
+            Message::assistant().with_tool_request(id, Ok(CallToolRequestParams::new("run"))),
+        );
+        let mut response = Message::user().with_tool_response(id, Ok(result));
+        response.metadata.set_operation_note(NOTE_SCOPE, id, note);
+        history.push(response);
+    }
+    let provider = MockProvider::new(Message::assistant().with_text("handoff"), 100_000);
+    let result = compact_messages(
+        &provider,
+        &provider.config,
+        "test",
+        &Conversation::new_unvalidated(history.clone()),
+        false,
+    )
+    .await?;
+    let system = provider.captured_system.lock().unwrap().take().unwrap();
+    for required in [
+        "Preserve the baseline",
+        "12.7 ms\nrerun cargo test repro",
+        "assertion at kernel.rs:42",
+        "next tile 64",
+        "keep on invalid index",
+    ] {
+        assert!(system.contains(required), "missing {required}");
+    }
+    assert!(!system.contains("probe noise"));
+    assert!(!system.contains("repeated progress"));
+    for (original, archived) in history.iter().zip(result.conversation.messages()) {
+        assert_eq!(archived.content, original.content);
+    }
+    for message in &mut history {
+        message.metadata.operations = None;
+    }
+    compact_messages(
+        &provider,
+        &provider.config,
+        "baseline",
+        &Conversation::new_unvalidated(history),
+        false,
+    )
+    .await?;
+    let baseline = provider.captured_system.lock().unwrap().take().unwrap();
+    assert!(baseline.contains("probe noise"));
+    assert!(baseline.contains("repeated progress"));
+    assert!(system.len() < baseline.len());
+    eprintln!(
+        "Summary prompt bytes: original={}, selected={}",
+        baseline.len(),
+        system.len()
+    );
+    Ok(())
+}

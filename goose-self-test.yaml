@@ -296,6 +296,11 @@ prompt: |
      than promising a maximum request size. New messages, tool output, and compaction
      requests can exceed the trigger between checks.
 
+  7. Run `cargo test -p goose --lib compaction_decision` and
+     `cargo test -p goose-context-management --test conversation compaction_decisions`.
+     Check that a separate model selects exact evidence, the coding transcript retains the full
+     tool output, and the summary receives the reproduction command and unresolved assertion.
+
   Log command results and failures to: {{ workspace_dir }}/compaction.md
   Do not modify source files or configuration to make these checks pass.
   {% endif %}
