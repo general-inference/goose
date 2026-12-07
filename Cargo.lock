@@ -6645,6 +6645,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "oi-kit-developer"
+version = "0.1.0-alpha.16"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "base64 0.23.1",
+ "env-lock",
+ "ignore",
+ "image 0.24.9",
+ "libc",
+ "ntapi",
+ "oi-kit-agent",
+ "reqwest",
+ "rmcp",
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "test-case",
+ "tokio",
+ "tokio-stream",
+ "tokio-util",
+ "tracing",
+ "url",
+ "which 8.0.6",
+ "winapi",
+]
+
+[[package]]
 name = "oi-kit-download-manager"
 version = "0.1.0-alpha.16"
 dependencies = [
