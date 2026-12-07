@@ -1,6 +1,6 @@
 //! Host process creation for the shared shell tool.
 use async_trait::async_trait;
-use std::{io, process::ExitStatus};
+use std::{ffi::OsString, io, process::ExitStatus};
 use tokio::io::AsyncRead;
 
 /// The shell request before any host process or environment probing occurs.
@@ -29,7 +29,26 @@ pub trait ShellExecutor: Send + Sync {
     async fn spawn(&self, command: ShellCommand<'_>) -> io::Result<Box<dyn RunningShell>>;
 }
 
-pub struct NativeShellExecutor;
+/// Runs commands as the host account, in this process's environment and any `environment`
+/// set over it: a host started outside the person's login shell can pass its `PATH`.
+#[derive(Default)]
+pub struct NativeShellExecutor {
+    environment: Vec<(OsString, OsString)>,
+}
+
+impl NativeShellExecutor {
+    pub fn with_environment(
+        mut self,
+        environment: impl IntoIterator<Item = (impl Into<OsString>, impl Into<OsString>)>,
+    ) -> Self {
+        self.environment = environment
+            .into_iter()
+            .map(|(name, value)| (name.into(), value.into()))
+            .collect();
+        self
+    }
+}
+
 #[async_trait]
 impl ShellExecutor for NativeShellExecutor {
     async fn spawn(&self, request: ShellCommand<'_>) -> io::Result<Box<dyn RunningShell>> {
@@ -37,6 +56,7 @@ impl ShellExecutor for NativeShellExecutor {
             request.command,
             request.working_dir,
             request.session_id,
+            &self.environment,
         )
         .await;
         command.stdout(std::process::Stdio::piped());

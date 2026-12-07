@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 #[cfg(windows)]
 use std::path::Path;
 use std::path::PathBuf;
@@ -217,7 +218,7 @@ pub struct ShellTool {
 
 impl ShellTool {
     pub fn new() -> std::io::Result<Self> {
-        Self::with_executor(Arc::new(NativeShellExecutor))
+        Self::with_executor(Arc::new(NativeShellExecutor::default()))
     }
 
     pub fn with_executor(executor: Arc<dyn ShellExecutor>) -> std::io::Result<Self> {
@@ -554,6 +555,7 @@ pub(crate) async fn build_shell_command(
     command_line: &str,
     working_dir: Option<&std::path::Path>,
     session_id: Option<&str>,
+    environment: &[(OsString, OsString)],
 ) -> tokio::process::Command {
     #[cfg(windows)]
     let mut command = {
@@ -575,6 +577,7 @@ pub(crate) async fn build_shell_command(
         if let Some(path) = working_dir {
             command.current_dir(path);
         }
+        command.envs(environment.iter().map(|(name, value)| (name, value)));
         command
     };
 
@@ -583,7 +586,7 @@ pub(crate) async fn build_shell_command(
         let shell = unix_shell();
 
         if is_flatpak() {
-            flatpak_shell_command(&shell, command_line, working_dir, session_id).await
+            flatpak_shell_command(&shell, command_line, working_dir, session_id, environment).await
         } else {
             let mut command = tokio::process::Command::new(shell);
             command.args(unix_shell_command_args(command_line));
@@ -591,6 +594,7 @@ pub(crate) async fn build_shell_command(
                 command.current_dir(path);
             }
             apply_session_environment(&mut command, session_id);
+            command.envs(environment.iter().map(|(name, value)| (name, value)));
             command
         }
     };
@@ -608,12 +612,21 @@ async fn flatpak_shell_command(
     command_line: &str,
     working_dir: Option<&std::path::Path>,
     session_id: Option<&str>,
+    environment: &[(OsString, OsString)],
 ) -> tokio::process::Command {
     let mut command = flatpak_spawn_command().await;
     if let Some(dir) = working_dir {
         command.arg(format!("--directory={}", dir.display()));
     }
     apply_flatpak_session_environment(&mut command, session_id);
+    // The host process gets only the environment flatpak-spawn is told to set.
+    for (name, value) in environment {
+        let mut arg = OsString::from("--env=");
+        arg.push(name);
+        arg.push("=");
+        arg.push(value);
+        command.arg(arg);
+    }
     command
         .arg(shell)
         .args(unix_shell_command_args(command_line));
@@ -854,6 +867,22 @@ mod tests {
 
     #[cfg(not(windows))]
     #[tokio::test]
+    async fn shell_runs_in_the_environment_its_host_sets() {
+        let executor = NativeShellExecutor::default()
+            .with_environment([("OI_KIT_DEVELOPER_TEST", "from the host")]);
+        let tool = ShellTool::with_executor(Arc::new(executor)).unwrap();
+        let result = tool
+            .shell(ShellParams {
+                command: "echo \"$OI_KIT_DEVELOPER_TEST\"".to_string(),
+                timeout_secs: None,
+            })
+            .await;
+
+        assert_eq!(extract_shell_output(&result).stdout.trim(), "from the host");
+    }
+
+    #[cfg(not(windows))]
+    #[tokio::test]
     async fn full_live_notification_channel_does_not_change_final_output() {
         let tool = ShellTool::new().unwrap();
         let (sender, _receiver) = tokio::sync::mpsc::channel(1);
@@ -1029,7 +1058,8 @@ mod tests {
         let _guard = env_lock::lock_env([("PATH", Some(path.as_str()))]);
 
         let shell_command =
-            flatpak_shell_command("bash", "echo hi", Some(dir.path()), Some("session-1")).await;
+            flatpak_shell_command("bash", "echo hi", Some(dir.path()), Some("session-1"), &[])
+                .await;
 
         {
             let command = &shell_command;
